@@ -5,7 +5,7 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { listThreads, getThread, getThreadByRef, getThreadFields, getAttachmentDownloadUrl, getAttachmentContent, replyToThread, markThreadAsDone, upsertThreadField, updateThreadFields, updateThreadPriority, updateThreadLabels, addInternalNote, addLabelsToThread, getLabelTypes, createThread, linkThreads, getThreadLinks, unlinkThread, deleteThreadField } from "./tools/threads.js";
+import { listThreads, getThread, getThreadByRef, getThreadFields, getAttachmentDownloadUrl, getAttachmentContent, replyToThread, markThreadAsDone, upsertThreadField, updateThreadFields, updateThreadPriority, updateThreadLabels, addInternalNote, addLabelsToThread, getLabelTypes, createThread, linkThreads, getThreadLinks, unlinkThread, deleteThreadField, changeThreadCustomer } from "./tools/threads.js";
 import { listHelpCenters, getHelpCenter, listHelpCenterArticles, getHelpCenterArticle, getHelpCenterArticleBySlug, upsertHelpCenterArticle, createHelpCenterArticleGroup, deleteHelpCenterArticleGroup } from "./tools/helpCenter.js";
 import {
   listThreadsInputSchema,
@@ -28,6 +28,7 @@ import {
   linkThreadsInputSchema,
   getThreadLinksInputSchema,
   unlinkThreadInputSchema,
+  changeThreadCustomerInputSchema,
   listHelpCentersInputSchema,
   getHelpCenterInputSchema,
   listHelpCenterArticlesInputSchema,
@@ -616,6 +617,25 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ["threadLinkId"],
       },
     },
+    {
+      name: "change_thread_customer",
+      description:
+        "Move a thread to another customer, e.g. when a colleague filed the case and the real customer must own it. Replies then go to the new customer. Identify the thread with threadId or threadRef (e.g. 'T-510') and the new customer with customerId or customerEmail. An email that Plain does not know is an error unless createCustomerIfMissing is true. To file a NEW case for a customer, use create_thread with customerEmail instead.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "ID of the thread to move. Provide threadId or threadRef." },
+          threadRef: { type: "string", description: "Reference of the thread to move, e.g. 'T-510'." },
+          customerId: { type: "string", description: "ID of the new customer. Provide customerId or customerEmail." },
+          customerEmail: { type: "string", description: "Email of the new customer." },
+          createCustomerIfMissing: {
+            type: "boolean",
+            description: "Only with customerEmail. Create the customer when Plain does not know the email. Default false.",
+          },
+          customerFullName: { type: "string", description: "Full name for a customer that is created." },
+        },
+      },
+    },
     // --- Help Center tools ---
     {
       name: "list_help_centers",
@@ -946,6 +966,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "unlink_thread": {
         const input = unlinkThreadInputSchema.parse(args);
         const result = await unlinkThread(input);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "change_thread_customer": {
+        const input = changeThreadCustomerInputSchema.parse(args);
+        const result = await changeThreadCustomer(input);
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
         };

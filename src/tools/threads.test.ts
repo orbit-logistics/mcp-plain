@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
 import { ThreadStatus } from "@team-plain/typescript-sdk";
-import { listThreads, getThread, getThreadByRef, getThreadFields, replyToThread, markThreadAsDone, createThread, upsertThreadField, updateThreadFields, updateThreadPriority, updateThreadLabels, linkThreads, getThreadLinks, unlinkThread, deleteThreadField } from "./threads.js";
+import { listThreads, getThread, getThreadByRef, getThreadFields, replyToThread, markThreadAsDone, createThread, upsertThreadField, updateThreadFields, updateThreadPriority, updateThreadLabels, linkThreads, getThreadLinks, unlinkThread, deleteThreadField, changeThreadCustomer } from "./threads.js";
 import { getPlainClient } from "../client.js";
 
 // Mock the client module
@@ -1826,5 +1826,111 @@ describe("thread links", () => {
     const result = await getThread({ threadId: "thread_123" });
 
     expect(result.links).toEqual([]);
+  });
+});
+
+describe("changeThreadCustomer", () => {
+  let mockClient: { rawRequest: Mock; getCustomerByEmail: Mock; upsertCustomer: Mock };
+
+  const movedThread = (customer: Record<string, unknown>) => ({
+    data: { changeThreadCustomer: { thread: { id: "th_1", ref: "T-510", customer }, error: null } },
+    error: null,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockClient = { rawRequest: vi.fn(), getCustomerByEmail: vi.fn(), upsertCustomer: vi.fn() };
+    (getPlainClient as Mock).mockReturnValue(mockClient);
+  });
+
+  it("moves a thread to a customer given by id", async () => {
+    mockClient.rawRequest.mockResolvedValue(
+      movedThread({ id: "c_2", fullName: "New Owner", email: { email: "owner@example.com" } })
+    );
+
+    const res = await changeThreadCustomer({ threadId: "th_1", customerId: "c_2" });
+
+    expect(mockClient.rawRequest.mock.calls[0]![0].variables).toEqual({
+      input: { threadId: "th_1", customerId: "c_2" },
+    });
+    expect(res).toEqual({
+      success: true,
+      threadId: "th_1",
+      threadRef: "T-510",
+      customer: { id: "c_2", fullName: "New Owner", email: "owner@example.com" },
+      customerCreated: false,
+    });
+    expect(mockClient.getCustomerByEmail).not.toHaveBeenCalled();
+  });
+
+  it("resolves a thread ref and a known email", async () => {
+    mockClient.rawRequest
+      .mockResolvedValueOnce({ data: { threadByRef: { id: "th_1" } }, error: null })
+      .mockResolvedValueOnce(movedThread({ id: "c_2", fullName: "New Owner", email: null }));
+    mockClient.getCustomerByEmail.mockResolvedValue({ data: { id: "c_2" }, error: null });
+
+    const res = await changeThreadCustomer({ threadRef: "T-510", customerEmail: "owner@example.com" });
+
+    expect(mockClient.getCustomerByEmail).toHaveBeenCalledWith({ email: "owner@example.com" });
+    expect(mockClient.rawRequest.mock.calls[1]![0].variables).toEqual({
+      input: { threadId: "th_1", customerId: "c_2" },
+    });
+    expect(res.customer.email).toBeNull();
+    expect(mockClient.upsertCustomer).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown email and does not move the thread", async () => {
+    mockClient.getCustomerByEmail.mockResolvedValue({ data: null, error: null });
+
+    await expect(
+      changeThreadCustomer({ threadId: "th_1", customerEmail: "typo@example.com" })
+    ).rejects.toThrow("createCustomerIfMissing");
+    expect(mockClient.upsertCustomer).not.toHaveBeenCalled();
+    expect(mockClient.rawRequest).not.toHaveBeenCalled();
+  });
+
+  it("creates the customer for an unknown email when asked", async () => {
+    mockClient.getCustomerByEmail.mockResolvedValue({ data: null, error: null });
+    mockClient.upsertCustomer.mockResolvedValue({ data: { customer: { id: "c_new" } }, error: null });
+    mockClient.rawRequest.mockResolvedValue(
+      movedThread({ id: "c_new", fullName: "New Person", email: { email: "new@example.com" } })
+    );
+
+    const res = await changeThreadCustomer({
+      threadId: "th_1",
+      customerEmail: "new@example.com",
+      createCustomerIfMissing: true,
+      customerFullName: "New Person",
+    });
+
+    expect(mockClient.rawRequest.mock.calls[0]![0].variables).toEqual({
+      input: { threadId: "th_1", customerId: "c_new" },
+    });
+    expect(res.customerCreated).toBe(true);
+  });
+
+  it("needs exactly one way to name the customer", async () => {
+    await expect(changeThreadCustomer({ threadId: "th_1" })).rejects.toThrow(
+      "Provide customerId or customerEmail."
+    );
+    await expect(
+      changeThreadCustomer({ threadId: "th_1", customerId: "c_2", customerEmail: "a@example.com" })
+    ).rejects.toThrow("only one");
+  });
+
+  it("surfaces mutation errors from changeThreadCustomer", async () => {
+    mockClient.rawRequest.mockResolvedValue({
+      data: {
+        changeThreadCustomer: {
+          thread: null,
+          error: { message: "Not found", type: "not_found", code: "customer_not_found" },
+        },
+      },
+      error: null,
+    });
+
+    await expect(changeThreadCustomer({ threadId: "th_1", customerId: "c_missing" })).rejects.toThrow(
+      "code=customer_not_found"
+    );
   });
 });
