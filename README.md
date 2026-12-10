@@ -43,6 +43,7 @@ PLAIN_API_KEY=plainApiKey_xxx npx @orbitlogistics/mcp-plain@latest
 - `get_thread_fields` - Get custom field values for a thread
 - `create_thread` - Create a new thread (auto-creates customer by email if needed)
 - `reply_to_thread` - Send a reply through the original channel
+- `change_thread_customer` - Move a thread to another customer (by ID or email)
 - `mark_thread_as_done` - Mark a thread as resolved
 - `upsert_thread_field` - Set/update custom field values
 - `add_internal_note` - Post an internal note (not visible to customer)

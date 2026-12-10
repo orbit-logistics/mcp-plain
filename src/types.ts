@@ -500,6 +500,34 @@ export const unlinkThreadInputSchema = z.object({
     .describe("ID of the link to remove. Read it from the `links` array on get_thread or get_thread_links."),
 });
 
+export const changeThreadCustomerInputSchema = z.object({
+  threadId: z
+    .string()
+    .optional()
+    .describe("ID of the thread to move. Provide threadId or threadRef."),
+  threadRef: z
+    .string()
+    .optional()
+    .describe("Reference of the thread to move, e.g. 'T-510'. Provide threadId or threadRef."),
+  customerId: z
+    .string()
+    .optional()
+    .describe("ID of the Plain customer who becomes the customer of the thread. Provide customerId or customerEmail."),
+  customerEmail: z
+    .string()
+    .email()
+    .optional()
+    .describe("Email of the customer who becomes the customer of the thread. Provide customerId or customerEmail."),
+  createCustomerIfMissing: z
+    .boolean()
+    .optional()
+    .describe("Only with customerEmail. When true, a customer that Plain does not know is created. Default false: an unknown email is an error."),
+  customerFullName: z
+    .string()
+    .optional()
+    .describe("Full name for a customer that is created. Used only with createCustomerIfMissing."),
+});
+
 export const getLabelTypesInputSchema = z.object({
   first: z
     .number()
@@ -691,4 +719,5 @@ export type GetLabelTypesInput = z.infer<typeof getLabelTypesInputSchema>;
 export type LinkThreadsInput = z.infer<typeof linkThreadsInputSchema>;
 export type GetThreadLinksInput = z.infer<typeof getThreadLinksInputSchema>;
 export type UnlinkThreadInput = z.infer<typeof unlinkThreadInputSchema>;
+export type ChangeThreadCustomerInput = z.infer<typeof changeThreadCustomerInputSchema>;
 export type CreateThreadInput = z.infer<typeof createThreadInputSchema>;

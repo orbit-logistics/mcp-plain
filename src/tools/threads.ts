@@ -22,6 +22,7 @@ import {
   type LinkThreadsInput,
   type GetThreadLinksInput,
   type UnlinkThreadInput,
+  type ChangeThreadCustomerInput,
   type ThreadLinkInfo,
   type ReplyToThreadInput,
   type MarkThreadAsDoneInput,
@@ -1886,5 +1887,118 @@ export const createThread = async (
     title: result.data.title ?? undefined,
     status: result.data.status,
     priority: result.data.priority,
+  };
+};
+
+const CHANGE_THREAD_CUSTOMER_MUTATION = `
+  mutation ChangeThreadCustomer($input: ChangeThreadCustomerInput!) {
+    changeThreadCustomer(input: $input) {
+      thread {
+        id
+        ref
+        customer {
+          id
+          fullName
+          email { email }
+        }
+      }
+      error {
+        message
+        type
+        code
+      }
+    }
+  }
+`;
+
+export interface ChangeThreadCustomerResponse {
+  success: true;
+  threadId: string;
+  threadRef: string;
+  customer: { id: string; fullName: string; email: string | null };
+  // True when this call created the customer in Plain.
+  customerCreated: boolean;
+}
+
+/**
+ * Move a thread to another customer. Use it when a case was filed under the
+ * wrong person, e.g. a colleague filed it for the customer. The former
+ * customer keeps all other threads. An unknown email is an error unless the
+ * caller sets createCustomerIfMissing, so a typo does not create a customer.
+ */
+export const changeThreadCustomer = async (
+  input: ChangeThreadCustomerInput
+): Promise<ChangeThreadCustomerResponse> => {
+  const client = getPlainClient();
+
+  if (input.customerId && input.customerEmail) {
+    throw new Error("Provide only one of customerId or customerEmail.");
+  }
+  if (!input.customerId && !input.customerEmail) {
+    throw new Error("Provide customerId or customerEmail.");
+  }
+
+  const threadId = await resolveThreadId(client, input.threadId, input.threadRef, "thread");
+
+  let customerId = input.customerId;
+  let customerCreated = false;
+  if (!customerId) {
+    const email = input.customerEmail!;
+    const found = await client.getCustomerByEmail({ email });
+    if (found.error) {
+      throw new Error(`Failed to look up customer: ${formatPlainError(found.error)}`);
+    }
+    if (found.data) {
+      customerId = found.data.id;
+    } else if (input.createCustomerIfMissing) {
+      customerId = await upsertCustomerByEmail(email, input.customerFullName);
+      customerCreated = true;
+    } else {
+      throw new Error(
+        `No Plain customer has the email ${email}. Check the address, or set createCustomerIfMissing to create the customer.`
+      );
+    }
+  }
+
+  const result = await client.rawRequest({
+    query: CHANGE_THREAD_CUSTOMER_MUTATION,
+    variables: { input: { threadId, customerId } },
+  });
+
+  if (result.error) {
+    throw new Error(`Failed to change thread customer: ${formatPlainError(result.error)}`);
+  }
+
+  const data = result.data as {
+    changeThreadCustomer: {
+      thread?: {
+        id: string;
+        ref: string;
+        customer: { id: string; fullName: string; email?: { email: string } | null };
+      } | null;
+      error?: { message: string; type: string; code: string } | null;
+    };
+  };
+
+  if (data.changeThreadCustomer?.error) {
+    throw new Error(
+      `Failed to change thread customer: ${formatPlainError(data.changeThreadCustomer.error)}`
+    );
+  }
+  const thread = data.changeThreadCustomer?.thread;
+  if (!thread) {
+    throw new Error("Failed to change thread customer: Plain returned no thread.");
+  }
+
+  return {
+    success: true,
+    threadId: thread.id,
+    threadRef: thread.ref,
+    customer: {
+      id: thread.customer.id,
+      fullName: thread.customer.fullName,
+      email: thread.customer.email?.email ?? null,
+    },
+    customerCreated,
   };
 };
